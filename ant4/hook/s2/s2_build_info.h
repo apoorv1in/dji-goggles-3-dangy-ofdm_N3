@@ -5,9 +5,9 @@
 
 #define S2_BUILD_REPO   "fpvdangy/dji-goggles-3-dangy-ofdm"
 #define S2_BUILD_VER    "0.2.3-dev"
-#define S2_BUILD_BRANCH "en-lna"
-#define S2_BUILD_GIT    "5bd0496"
-#define S2_BUILD_SRC    "d650aedd"
+#define S2_BUILD_BRANCH "release-v0.2.3"
+#define S2_BUILD_GIT    "5a1cb76"
+#define S2_BUILD_SRC    "e22e21fc"
 #define S2_BUILD_ID     S2_BUILD_REPO "@" S2_BUILD_GIT " src=" S2_BUILD_SRC " (" S2_BUILD_BRANCH " v" S2_BUILD_VER ")"
 
 #endif /* S2_BUILD_INFO_H */
