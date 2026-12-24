@@ -5,6 +5,12 @@ Versions marked `-experimental` are test builds: fly them only where losing the 
 
 ## [Unreleased] – v0.2.3 (draft)
 
+- **Goggles N3, another default: the picture's colours.** Less orange, and shadows that are not black: saturation 80 %, gamma
+  85, brightness +8. The picture used to be shown exactly as the camera sent it. In the same flights the HDZero goggles'
+  recording was about 28 of 255 levels brighter with 0.6 of the colour. The values were picked by eye from recordings of two
+  quads. OSD and HUD keep their colours; *Lossless* recordings stay as received, *AVI* and *DJI* get the look. `test.txt`
+  `look = 0`: as received, 3: softer, 4: like HDZero. Estimated 0.3 to 0.7 ms of one core a picture; the log tells the measured
+  time when a channel is opened. Not tried on the goggles yet. The Goggles 3's picture does not change.
 - **Goggles N3, picture lost: a damaged picture instead of a frozen one.** Once no new picture has come for 0.3 s, damaged
   ones are shown too, until three in a row are good enough again; a picture of which more than 7/8 is noise is still left
   out. Normal reception does not change. The log says how long the way back took (`picture back, ms after the last one`).

@@ -90,6 +90,7 @@
 #include "c2d.h"
 #include "camera_view.h"
 #include "picstream.h"
+#include "n3_look.h"
 #include "genlock.h"
 #include "ofdm_tables.h"
 #include "settings.h"
@@ -1398,6 +1399,30 @@ static int pic_c2d_run(void *vctx, int w, int from, int to, int dw, int d0, int 
     return c2d_strip(screen_frame(((pic_c2d_t *)vctx)->b), w, from, to, dw, d0, d1, C2D_WAIT_US);
 }
 
+#if TG_TUNE_LAYOUT == 2
+/* The N3's look (n3_look.h) for the picture worker; NULL: as received. What it costs a 720p picture is measured here, once,
+ * for the log. */
+static const look_t *n3_look_build(look_t *l) {
+    const int k = n3_look_wanted(SD_LOG_DIR "/test.txt");
+    const int *const v = N3_LOOK_SET[k].v;
+    look_build(l, &N3_LOOK_SET[k]);
+    if (!l->on) {
+        fprintf(stderr, "open_ofdm: picture look %d, %s\n", k, N3_LOOK_NAME[k]);
+        return NULL;
+    }
+    uint8_t y[1280 * 8] __attribute__((aligned(64))), uv[1280 * 4] __attribute__((aligned(64)));
+    memset(y, 100, sizeof y);
+    memset(uv, 120, sizeof uv);
+    look_rows(l, y, uv, 1280, 1280, 8);                     /* into the cache */
+    const uint64_t t0 = ps_clock_us(CLOCK_THREAD_CPUTIME_ID);
+    for (int r = 0; r < 90; r++) look_rows(l, y, uv, 1280, 1280, 8);
+    const uint64_t us = ps_clock_us(CLOCK_THREAD_CPUTIME_ID) - t0;
+    fprintf(stderr, "open_ofdm: picture look %d, %s: brightness %+d, contrast %d %%, saturation %d %%, gamma %d; %.2f ms of one core a 720p picture\n",
+            k, N3_LOOK_NAME[k], v[LOOK_BRIGHTNESS], v[LOOK_CONTRAST], v[LOOK_SATURATION], v[LOOK_GAMMA], (double)us * 1e-3);
+    return l;
+}
+#endif
+
 static void *pic_worker_fn(void *arg) {
     pic_worker_t *w = (pic_worker_t *)arg;
     pthread_setname_np(pthread_self(), "oo_pic");
@@ -1421,6 +1446,10 @@ static void *pic_worker_fn(void *arg) {
     pic_early_t early = { .ctx = w->lctx };
     job.row_done = pic_row_done;
     job.row_ctx = &early;
+#if TG_TUNE_LAYOUT == 2
+    look_t look;
+    job.look = n3_look_build(&look);                        /* every channel opened reads test.txt anew */
+#endif
     ofdm_hide_t hide;
     const int can_hide = ofdm_hide_init(&hide) == 0;
     hide.soft = 1;
@@ -1533,6 +1562,7 @@ static void *pic_worker_fn(void *arg) {
                 cpu = __atomic_load_n(&job.cpu_us, __ATOMIC_RELAXED);
             } else if (cur && (ps_wait(s, 0xffff) & PS_DONE)) {
                 ofdm_decode_frame_nv12(mode, s->cells, s->n_cells, sc_y, sc_uv, sc_stride);
+                if (job.look) look_rows(job.look, sc_y, sc_uv, sc_stride, mode->w, mode->h);
                 nv12_upscale(sc_y, sc_uv, sc_stride, mode->w, mode->h, cur->y, cur->uv, cur->stride, shown_mode.w, 1080);
                 ok = 1;
             }
