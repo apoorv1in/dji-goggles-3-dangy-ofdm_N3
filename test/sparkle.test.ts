@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Glitch cleanup "Sparkles only" (view/sparkle.h): sparkles go, a good picture and a bad one stay as they came.
+// The switch "Sparkle filter" (view/sparkle.h): sparkles go, a good picture and a bad one stay as they came.
 // Run: from a tinkerglass checkout with this mod in mods-external/open_ofdm: tsx --test mods-external/open_ofdm/test/sparkle.test.ts
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

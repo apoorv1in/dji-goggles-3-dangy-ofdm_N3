@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "tgc.h"
+#include "../view/dev_conf.h"
 #include "paths.h"
 #include "settings_page.h"
 #include "osd_page.h"
@@ -39,7 +40,8 @@ static const srow_t PICTURE[] = {
     { "look",   "Look", "The picture's colours. Natural is as received. Custom is what you set under Adjust colours.", 0, 0 },
     { NULL,     "Adjust colours", "Brightness, contrast, saturation, gamma and warmth.", 0, GO_PICTURE },
     { "aspect", "Shape", "Native shows every pixel 1:1 in the middle, 1.5 to 3 ms later. Camera aspect ratio adds side bars for 4:3 cameras and the 540 modes.", 0, 0 },
-    { "broken", "Glitch cleanup", "Broken blocks: Soften blurs them, Hide fills them from the last pictures, Hide rows takes whole rows. Sparkles only paints over single specks. Hide (cells) is a test. E3T: no Hide.", ADV, 0 },
+    { "broken", "Glitch cleanup", "Broken blocks: Soften blurs them, Hide fills them from the last pictures, Hide rows takes whole rows. Hide (cells) is a test. E3T: no Hide.", ADV, 0 },
+    { "sparkle", "Sparkle filter", "Paints over single white, black or coloured specks, from the picture around them. Works together with Glitch cleanup. Tip: it does not remove bands, and leaves a very broken picture as it came.", 0, 0 },
 };
 static const srow_t RADIO[] = {
     { "engine",     "Engine", "DSP: lowest latency, for most flights. E3T: about 10 ms later, for 540p60. Tests, with Advanced settings: 16-bit with finer samples; race and ultra with still lower latency. The picture is gone for some seconds: never change it in flight.", 0, 0 },
@@ -101,6 +103,7 @@ typedef struct {
     int tab, sel;                       /* sel: of the rows shown, -1: the tab bar */
     int dirty_tab, dirty_row;           /* a value not stored yet; dirty_row -1: none */
     int failed, watching;
+    char sparkle[512];                  /* the file of "Sparkle filter", the one row mod.json does not have */
 } set_t;
 
 static const char *mod_id(void) {
@@ -146,8 +149,20 @@ static int load(set_t *s, int first) {
             sval_t *v = &s->val[t][r];
             char now[TGC_CFG_VALUE] = "";
             if (!key || (s->dirty_row == r && s->dirty_tab == t)) continue;
-            if (first && tgc_cfg_field_get(mod_id(), key, &v->f) != 1) v->f.type[0] = 0;
-            if (!v->f.type[0] || tgc_cfg_get(mod_id(), key, now, sizeof now) < 0) continue;
+            if (!strcmp(key, "sparkle")) {
+                char file[32] = "";
+                if (first) {
+                    memset(&v->f, 0, sizeof v->f);
+                    snprintf(v->f.key, sizeof v->f.key, "%s", key);
+                    snprintf(v->f.type, sizeof v->f.type, "bool");
+                    snprintf(v->f.def, sizeof v->f.def, "0");
+                }
+                if (tgc_read(s->sparkle, file, sizeof file) < 0) file[0] = 0;
+                snprintf(now, sizeof now, "%d", strstr(file, "on=1") != NULL);
+            } else {
+                if (first && tgc_cfg_field_get(mod_id(), key, &v->f) != 1) v->f.type[0] = 0;
+                if (!v->f.type[0] || tgc_cfg_get(mod_id(), key, now, sizeof now) < 0) continue;
+            }
             if (strcmp(now, v->v)) { snprintf(v->v, sizeof v->v, "%s", now); changed = 1; }
         }
     return changed;
@@ -158,7 +173,8 @@ static void store(set_t *s) {
     const sval_t *v = &s->val[s->dirty_tab][s->dirty_row];
     const char *k = TABS[s->dirty_tab].row[s->dirty_row].key, *x = v->v;
     s->dirty_row = -1;
-    s->failed = tgc_cfg_set(mod_id(), 1, &k, &x, NULL, NULL, 0) < 0;
+    if (!strcmp(k, "sparkle")) s->failed = tgc_write_atomic(s->sparkle, x[0] == '1' ? "on=1\n" : "on=0\n", 5, 0644) < 0;
+    else s->failed = tgc_cfg_set(mod_id(), 1, &k, &x, NULL, NULL, 0) < 0;
     if (s->failed) { tgc_log('W', "open_ofdm", "settings: %s not stored", k); load(s, 0); }
 }
 
@@ -301,6 +317,7 @@ int settings_page(tg_ui *ui, const page_env_t *env, int watching) {
     memset(&s, 0, sizeof s);
     s.dirty_row = s.sel = -1;
     s.watching = watching;
+    snprintf(s.sparkle, sizeof s.sparkle, "%s/%s", env->data_dir, OFDM_SPARKLE_FILE);
     load(&s, 1);
     s.tab = shown(&s, TABS[last_tab].when) ? last_tab : 0;
     int ret = -1;

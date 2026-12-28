@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Glitch cleanup "Sparkles only" (view/sparkle.h), on pictures coded as a camera does and with noise on their cells:
+/* The switch "Sparkle filter" (view/sparkle.h), on pictures coded as a camera does and with noise on their cells:
  *   cc -O2 -std=gnu11 -Wall -Wextra -Iview -Itest -o t test/sparkle_test.c view/ofdm_blocks.c view/ofdm_tables.c -lm && ./t */
 #include <stdio.h>
 #include "sparkle.h"

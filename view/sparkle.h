@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Glitch cleanup "Sparkles only": single blocks of a wrong brightness or colour (salt and pepper) are painted over, in a
+/* The switch "Sparkle filter": single blocks of a wrong brightness or colour (salt and pepper) are painted over, in a
  * picture that is good otherwise. Nothing else is touched, and a bad picture not at all.
  *
  * A block is a sparkle if its mean (or, luma, how much it varies inside) lies outside of what its neighbours have, and

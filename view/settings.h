@@ -66,8 +66,8 @@ typedef struct {
     int c2d;        /* strips that the goggles' 2D unit stretches the picture in (c2d.h), 0 = the processor does it */
     int hide;       /* 1 = badly received blocks are drawn softer, from this picture alone */
     int conceal;    /* 1 = single broken blocks are replaced by what is around them or was there before (ofdm_conceal.h);
-                     * 2 = and rows with many doubts by the picture before, whole ("Hide rows");
-                     * 3 = not that, only single sparkles in a good picture are painted over ("Sparkles only", sparkle.h) */
+                     * 2 = and rows with many doubts by the picture before, whole ("Hide rows") */
+    int sparkle;    /* 1 = single sparkles are painted over too, after the above (the switch "Sparkle filter", sparkle.h) */
     int doubt_cells;/* 1 = with conceal 1, "Hide (cells)": DSP 4 antennas also sends the slicer's doubt of every carrier
                      * (ap_ofdm4fd2/4sd2 + dsp_rpc4d), Hide judges a block by them (OFDM_CONCEAL_CELLS) */
     int rx;         /* OFDM_RX_* (ofdm_rx.h): 0 = as flown, 1 = v3, 2 = v4 */
@@ -109,6 +109,8 @@ typedef struct {
 extern const char *ofdm_settings_dev_path;
 /* Where Custom's values of the picture's look are read (look.h LOOK_FILE); as ofdm_settings_dev_path */
 extern const char *ofdm_settings_look_path;
+/* Where the switch "Sparkle filter" is read (dev_conf.h OFDM_SPARKLE_FILE); as ofdm_settings_dev_path */
+extern const char *ofdm_settings_sparkle_path;
 /* The menu's file at path, then dev.conf over it. The menu's engine "DSP (recommended)" is DSP 4 antennas whose weights
  * follow, faster (the old "DSP 4 antennas" and the other DSP engines of before read as it); only dev.conf picks the
  * others. With E3T, Glitch cleanup's Hide and Hide rows soften instead (E3T could not be flown with them). */

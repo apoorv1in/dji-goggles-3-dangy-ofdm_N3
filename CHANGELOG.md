@@ -45,10 +45,10 @@ Versions marked `-experimental` are test builds: fly them only where losing the 
 
 ### All goggles
 
-- **Glitch cleanup: Sparkles only** (new option, not the default). Single white, black or coloured specks in a good picture are
+- **Settings: Sparkle filter** (new switch, off by default; works together with Glitch cleanup). Single white, black or coloured specks in a good picture are
   painted over from beside them; nothing old is shown. From about 15 % of the picture broken on it does nothing at all, so a
   weak signal is shown as it came. DSP and E3T, both goggles. Simulated only, not tried on the goggles yet
-  ([SETTINGS.md](docs/SETTINGS.md#sparkles-only)).
+  ([SETTINGS.md](docs/SETTINGS.md#sparkle-filter)).
 
 ### DSP ultra: 3.249 ms (Spacebug)
 

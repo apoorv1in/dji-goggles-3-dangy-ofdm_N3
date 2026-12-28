@@ -294,7 +294,7 @@ static int recorder_word(int *ll) {
     return c == EOF ? -1 : c - '0';
 }
 
-/* The menu's file or the picture's look written anew (each time another file put in place): seen within one round, so that
+/* The menu's file, the picture's look or the sparkle switch written anew (each time another file put in place): seen within one round, so that
  * the picture follows while it is adjusted. Everything else of the settings has time until the next second */
 static uint64_t written(const char *path) {
     struct stat st;
@@ -322,11 +322,11 @@ static void *run(void *arg) {
     unsigned warned = 0;
     int held_s = 0;     /* SIGNAL LOST · N S: its last seconds, while it stays after the picture came back (warn_gone) */
     long card_mb = -2;
-    uint64_t cfg_was = 0, look_was = 0;
+    uint64_t cfg_was = 0, look_was = 0, sparkle_was = 0;
     for (unsigned tick = 0;; tick++) {
-        const uint64_t cfg_now = written(R.config), look_now = written(ofdm_settings_look_path);
-        if (tick % 5 == 0 || cfg_now != cfg_was || look_now != look_was) {
-            cfg_was = cfg_now; look_was = look_now;
+        const uint64_t cfg_now = written(R.config), look_now = written(ofdm_settings_look_path), sparkle_now = written(ofdm_settings_sparkle_path);
+        if (tick % 5 == 0 || cfg_now != cfg_was || look_now != look_was || sparkle_now != sparkle_was) {
+            cfg_was = cfg_now; look_was = look_now; sparkle_was = sparkle_now;
             ofdm_settings_read(R.config, &set);
             hud_ui_read(R.config);
             if (R.on_settings) R.on_settings(&set);

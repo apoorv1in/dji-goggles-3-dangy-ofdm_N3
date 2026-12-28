@@ -20,8 +20,10 @@
 const char *ofdm_settings_dev_path = OFDM_DEV_PATH;
 #if defined(TG_PATH_DATA)
 const char *ofdm_settings_look_path = TG_PATH_DATA "/open_ofdm/" LOOK_FILE;
+const char *ofdm_settings_sparkle_path = TG_PATH_DATA "/open_ofdm/" OFDM_SPARKLE_FILE;
 #else
 const char *ofdm_settings_look_path = "open_ofdm/" LOOK_FILE;
+const char *ofdm_settings_sparkle_path = "open_ofdm/" OFDM_SPARKLE_FILE;
 #endif
 
 static int on_flag(const char *v, int dflt) {
@@ -58,7 +60,7 @@ static const char *const HOLD[] = { "Search page at once", "Last picture 5 s", "
 static const int HOLD_S[] = { 0, 5, 8, 15, 30, -1 };
 static const char *const SIDE_ANT[] = { "Fold-out", "Left forehead", "Right forehead", "Forehead", "As before", NULL };
 static const char *const VIDEO_MODE[] = { "Auto", "720p60", "1080p30", "540p90", "540p90 crop", "540p60", NULL };
-static const char *const BROKEN[] = { "Show", "Soften", "Hide", "Soften + hide", "Hide rows", "Hide (cells)", "Sparkles only", NULL };
+static const char *const BROKEN[] = { "Show", "Soften", "Hide", "Soften + hide", "Hide rows", "Hide (cells)", NULL };
 static const char *const IQ_FORMAT[] = {
     "Wide 27 MS/s (IQ66 4-Ant MRC)",
     "Wide 27 MS/s (IQ66 Single Ant)",
@@ -289,14 +291,19 @@ void ofdm_settings_read(const char *path, ofdm_settings_t *s) {
     if (get(&c, "broken", v, sizeof v)) {
         const int broken = choice(v, BROKEN, 2);
         s->hide = broken == 1 || broken == 3;
-        s->conceal = broken == 4 ? 2 : broken == 6 ? 3 : broken >= 2;
+        s->conceal = broken == 4 ? 2 : broken >= 2;
         s->doubt_cells = broken == 5;
     }
     FLAG("hide", hide);
     FLAG("doubt_cells", doubt_cells);
-    if (get(&c, "conceal", v, sizeof v)) s->conceal = v[0] == '2' || v[0] == '3' ? v[0] - '0' : on_flag(v, s->conceal);
-    if (s->engine == OFDM_ENGINE_E3T && s->conceal && s->conceal != 3) { s->hide = 1; s->conceal = 0; }     /* E3T: Soften */
+    if (get(&c, "conceal", v, sizeof v)) s->conceal = v[0] == '2' ? 2 : on_flag(v, s->conceal);
+    if (s->engine == OFDM_ENGINE_E3T && s->conceal) { s->hide = 1; s->conceal = 0; }     /* E3T: Soften */
     if (s->conceal != 1) s->doubt_cells = 0;
+
+    {
+        char sp[32];
+        s->sparkle = read_text(ofdm_settings_sparkle_path, sp, sizeof sp) && ofdm_conf_value(sp, "on", v, sizeof v) && v[0] == '1';
+    }
 
     s->recording = ofdm_rec_mode(c.cfg);
     {

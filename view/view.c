@@ -629,6 +629,7 @@ static int      g_n3_avi = 0;      /* test.txt avi = 1: Recording "Lossless" wri
 static int      g_c2d = 0;         /* strips for the 2D unit (c2d.h), 0: upscale.c */
 static int      g_hide = 0;        /* draw blocks received badly softer (ofdm_blocks.h soft) */
 static int      g_conceal = 0;     /* replace single broken blocks (ofdm_conceal.h) */
+static int      g_sparkle = 0;     /* paint over single sparkles (sparkle.h), after the conceal */
 static int      g_hide_odd = 0;    /* dev.conf hide_odd: the conceal's odd_rows */
 static int      g_div_changed = 0;
 /* The receiver (ofdm_rx.h): OFDM_RX_* | RX_DC | RX_ANT_FAST | RX_LOOK_SHORT. Wanted by the settings; run_live changes over to it with a new tune */
@@ -652,7 +653,7 @@ static int cells_now(void) {
 }
 static int doubt_mode(void) {
     const int conceal = __atomic_load_n(&g_conceal, __ATOMIC_RELAXED);
-    if ((!conceal || conceal == 3) && !__atomic_load_n(&g_hide, __ATOMIC_RELAXED)) return 0;       /* 3: sparkle.h asks nobody */
+    if (!conceal && !__atomic_load_n(&g_hide, __ATOMIC_RELAXED)) return 0;
     return graded_now() ? 3 : conceal && g_rx == &OFDM_RX_DSP ? (cells_now() ? 5 : 4) : 2;
 }
 /* (a picture begun before a change has the marks of before in its first rows: so one picture is hidden a little off) */
@@ -837,6 +838,7 @@ static void on_hud_settings(const ofdm_settings_t *set) {
     __atomic_store_n(&g_hold_us, hold_us_of(set->hold), __ATOMIC_RELAXED);
     __atomic_store_n(&g_hide, set->hide, __ATOMIC_RELAXED);
     __atomic_store_n(&g_conceal, set->conceal, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_sparkle, set->sparkle, __ATOMIC_RELAXED);
     __atomic_store_n(&g_hide_odd, set->hide_odd, __ATOMIC_RELAXED);
     __atomic_store_n(&g_doubt_cells, set->doubt_cells, __ATOMIC_RELAXED);
     __atomic_store_n(&g_c2d, set->c2d, __ATOMIC_RELAXED);
@@ -1793,8 +1795,8 @@ static void *pic_worker_fn(void *arg) {
             hide.graded = graded_now();
             if (!job.hide) hide.units = 0;                  /* turned on again: nothing remembered from before */
             const int cleanup = __atomic_load_n(&g_conceal, __ATOMIC_RELAXED);
-            job.conceal = can_conceal && cleanup && cleanup != 3 ? &conceal : NULL;
-            job.sparkle = can_sparkle && cleanup == 3 ? &sparkle : NULL;
+            job.conceal = can_conceal && cleanup ? &conceal : NULL;
+            job.sparkle = can_sparkle && __atomic_load_n(&g_sparkle, __ATOMIC_RELAXED) ? &sparkle : NULL;
             job.marks = conceal_marks();
             conceal.whole_rows = __atomic_load_n(&g_conceal, __ATOMIC_RELAXED) == 2;
             conceal.odd_rows = __atomic_load_n(&g_hide_odd, __ATOMIC_RELAXED);
@@ -2013,8 +2015,8 @@ static int inline_try_begin(pic_worker_t *w, const ofdm_mode_t *mode, uint64_t t
     if (inl->use_hide) { inl->hide.graded = 0; inl->hide.hurry = 0; ofdm_hide_mode(&inl->hide, mode); }
     else inl->hide.units = 0;
     const int conc = __atomic_load_n(&g_conceal, __ATOMIC_RELAXED);
-    inl->use_conceal = inl->can_conceal && conc && conc != 3;
-    inl->use_sparkle = inl->can_sparkle && conc == 3;
+    inl->use_conceal = inl->can_conceal && conc;
+    inl->use_sparkle = inl->can_sparkle && __atomic_load_n(&g_sparkle, __ATOMIC_RELAXED);
     if (inl->use_sparkle) sparkle_begin(&inl->sparkle, mode, now);
     if (inl->use_conceal) {
         inl->conceal.whole_rows = conc == 2;
@@ -2099,7 +2101,7 @@ static void link_line(pic_worker_t *w, const link_evm_t *now, link_evm_t *was, c
     const size_t at = strlen(out);
     if (n) snprintf(out + at, size - at, " odd=%.2f%%", 100.0 * odd / n);
     else snprintf(out + at, size - at, " odd=-");
-    if (!__atomic_load_n(&g_conceal, __ATOMIC_RELAXED)) return;
+    if (!__atomic_load_n(&g_conceal, __ATOMIC_RELAXED) && !__atomic_load_n(&g_sparkle, __ATOMIC_RELAXED)) return;
     pthread_mutex_lock(&w->mu);
     const uint32_t hid = w->hidden - w->hid_was, col = w->coloured - w->col_was;
     w->hid_was = w->hidden; w->col_was = w->coloured;
@@ -3249,6 +3251,7 @@ static int run_live(int freq_mhz, int band_sel, int rf_bw, int use_nco, int gain
     __atomic_store_n(&g_inline_row, set.inline_row, __ATOMIC_RELAXED);
     __atomic_store_n(&g_hide, set.hide, __ATOMIC_RELAXED);
     __atomic_store_n(&g_conceal, set.conceal, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_sparkle, set.sparkle, __ATOMIC_RELAXED);
     __atomic_store_n(&g_hide_odd, set.hide_odd, __ATOMIC_RELAXED);
     __atomic_store_n(&g_doubt_cells, set.doubt_cells, __ATOMIC_RELAXED);
     __atomic_store_n(&g_c2d, set.c2d, __ATOMIC_RELAXED);

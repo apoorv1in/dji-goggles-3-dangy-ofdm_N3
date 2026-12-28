@@ -21,6 +21,8 @@
 #endif
 
 #define OFDM_DEV_FILE "dev.conf"
+/* The switch "Sparkle filter" of the page Settings, "on=1" or "on=0": a file of its own, as mod.json has no setting left */
+#define OFDM_SPARKLE_FILE "sparkle.conf"
 #if defined(TG_PATH_DATA)
 #define OFDM_DEV_PATH TG_PATH_DATA "/open_ofdm/" OFDM_DEV_FILE
 #else                                   /* the host's tests */

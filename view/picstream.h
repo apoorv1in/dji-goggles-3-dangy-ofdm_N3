@@ -233,7 +233,7 @@ typedef struct {
     ofdm_hide_t    *hide;                       /* what is hidden with what was shown before; NULL: nothing */
     ofdm_conceal_t *conceal;                    /* replaces single broken blocks; NULL: not */
     int             marks;                      /* with conceal: what the cells are marked with, OFDM_CONCEAL_* */
-    sparkle_t      *sparkle;                    /* instead of conceal: paints over single sparkles only; NULL: not */
+    sparkle_t      *sparkle;                    /* paints over single sparkles, after conceal; NULL: not */
     const look_t   *look;                       /* brightness, colour ...; NULL or not on: the picture as it came */
     const pic_hw_t *hw;                         /* for the next picture; NULL: none. Only with fill and without a helper */
     pic_slot_t     *s;

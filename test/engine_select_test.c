@@ -190,9 +190,17 @@ int main(void) {
     s = with("broken=Hide\n");            CHECK(!s.hide && s.conceal == 1);
     s = with("broken=Soften + hide\n");   CHECK(s.hide && s.conceal == 1);
     s = with("broken=Hide rows\n");       CHECK(!s.hide && s.conceal == 2);
-    s = with("broken=Sparkles only\n");   CHECK(!s.hide && s.conceal == 3 && !s.doubt_cells);
-    s = with("engine=E3T\nbroken=Sparkles only\n"); CHECK(!s.hide && s.conceal == 3);
-    s = dev("conceal=3\n");               CHECK(!s.hide && s.conceal == 3);
+    /* "Sparkle filter": a file of its own, off without it, beside any Glitch cleanup */
+    s = with("broken=Hide\n");            CHECK(!s.sparkle);
+    {
+        FILE *f = fopen("engine_select_test.sparkle", "w");
+        if (f) { fputs("on=1\n", f); fclose(f); }
+        ofdm_settings_sparkle_path = "engine_select_test.sparkle";
+        s = with("broken=Hide rows\n");   CHECK(s.sparkle && s.conceal == 2);
+        s = with("engine=E3T\n");         CHECK(s.sparkle && s.hide && !s.conceal);
+        ofdm_settings_sparkle_path = NULL;
+        remove("engine_select_test.sparkle");
+    }
     s = dev("hide=1\nconceal=0\n");       CHECK(s.hide && !s.conceal);   /* a file of before, now dev.conf */
     /* E3T: Hide and Hide rows soften, as E3T could not be flown with them */
     s = with("engine=E3T\n");                        CHECK(s.hide && !s.conceal);

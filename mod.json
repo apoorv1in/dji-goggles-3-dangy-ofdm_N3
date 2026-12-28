@@ -115,7 +115,7 @@
       "type": "enum",
       "label": "Glitch cleanup",
       "default": "Hide",
-      "options": ["Show", "Soften", "Hide", "Hide rows", "Hide (cells)", "Sparkles only"],
+      "options": ["Show", "Soften", "Hide", "Hide rows", "Hide (cells)"],
       "live": true,
       "help": "Soften: blur bad blocks. Hide: use last pictures. Cells: test. Sparkles: specks.",
       "when": { "ui_mode": "Full list" }
