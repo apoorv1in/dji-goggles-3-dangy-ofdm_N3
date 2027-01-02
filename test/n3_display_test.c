@@ -101,6 +101,22 @@ static void acquisition(void) {
     b.at = now - 500;
     assert(n3_action(&s, &g, &b, now, 1, 1, 1) == N3_TRACK);
     assert(n3_action(&s, &g, &b, now, 1, 1, 0) == N3_IDLE);
+
+    /* Recording/armed track-only (enabled=2): tracks without restarting the panel
+     * or burning N3_WINDOW, and aligns cleanly once disarmed/recording stops (enabled=1). */
+    s = (n3_follow_t){0};
+    g.every = 2; g.req = 18250.0;
+    for (uint64_t t = now; t <= now + 60000000u; t += 1000000u) {
+        g.t0 = (double)t; g.last = (double)t; b.at = (double)t + 7760.0;
+        assert(n3_action(&s, &g, &b, t, 1, 2, 1) == N3_TRACK && !s.first && !s.attempted);
+    }
+    g.t0 = now + 61000000u; g.last = g.t0; b.at = g.t0 + 7760.0;
+    assert(n3_action(&s, &g, &b, (uint64_t)g.t0, 1, 1, 1) == N3_ALIGN && s.attempted);
+    s.aligned = 1;
+
+    /* Switching frame cadence (60 fps <-> 1080p30) resets alignment for the new target. */
+    g.every = 1; g.req = N3_TARGET;
+    assert(n3_action(&s, &g, &b, (uint64_t)g.t0, 1, 1, 1) == N3_ALIGN && s.every == 1);
 }
 
 int main(void) {

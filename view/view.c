@@ -1793,22 +1793,24 @@ static void media_guard_restore(void) {
 }
 
 static int n3_enabled(int rec) {
-    return !g_stop && !screen_is_away() && __atomic_load_n(&g_match, __ATOMIC_RELAXED) &&
-           __atomic_load_n(&g_early, __ATOMIC_RELAXED) && !__atomic_load_n(&g_direct, __ATOMIC_RELAXED) &&
-           (__atomic_load_n(&g_hud_word, __ATOMIC_ACQUIRE) & (1ull << 26)) &&
-           n3_allowed(__atomic_load_n(&g_ground, __ATOMIC_RELAXED), __atomic_load_n(&g_armed, __ATOMIC_RELAXED), rec);
+    if (g_stop || screen_is_away() || !__atomic_load_n(&g_match, __ATOMIC_RELAXED) ||
+        !__atomic_load_n(&g_early, __ATOMIC_RELAXED) || __atomic_load_n(&g_direct, __ATOMIC_RELAXED) ||
+        !(__atomic_load_n(&g_hud_word, __ATOMIC_ACQUIRE) & (1ull << 26)))
+        return 0;
+    /* 1 = align + track (disarmed, not recording); 2 = seamless PLL track only (armed or recording). */
+    return n3_allowed(__atomic_load_n(&g_ground, __ATOMIC_RELAXED), __atomic_load_n(&g_armed, __ATOMIC_RELAXED), rec) ? 1 : 2;
 }
 
 /* Caller holds the panel lease. No mode or timing changes. Always enable
  * output again, even if the driver reported an error while stopping. */
-static int n3_align(double at, const char *rec_file) {
+static int n3_align(double at, double req, const char *rec_file) {
     double delay = 0.0;
     int ok = 0;
     for (int attempt = 1; attempt <= 4; attempt++) {
         pthread_mutex_lock(&G.mu);
         const int live = !G.quit && !G.plain && (G.g.every == 1 || G.g.every == 2) && G.seen && now_us() < G.seen + GL_OLD;
         pthread_mutex_unlock(&G.mu);
-        if (!live || !n3_enabled(word_read(rec_file))) { ok = 0; break; }
+        if (!live || n3_enabled(word_read(rec_file)) != 1) { ok = 0; break; }
         ok = screen_stop_native() == 0;
         if (ok) {
             const double start = n3_start(now_us(), at, delay);
@@ -1823,7 +1825,7 @@ static int n3_align(double at, const char *rec_file) {
         if (n != PANEL_SYNCS) { ok = 0; break; }
         gl_sort(t, PANEL_SYNCS);
         const double missed = t[PANEL_SYNCS / 2];
-        fprintf(stderr, "open_ofdm: N3 align try=%d target=%.3fms error=%+.3fms\n", attempt, N3_TARGET / 1000, missed / 1000);
+        fprintf(stderr, "open_ofdm: N3 align try=%d target=%.3fms error=%+.3fms\n", attempt, req * 1e-3, missed / 1000);
         if (n3_close(missed)) break;
         delay += missed;
         ok = 0;
@@ -1836,7 +1838,7 @@ static int n3_tick(n3_follow_t *s, const char *rec_file, int changed) {
     const int rec = word_read(rec_file);
     const int lease = screen_panel_begin() == 0;
     int h, v;
-    const int enabled = lease && !screen_timing(&h, &v) && h == TG_PANEL_H && v == TG_PANEL_V && n3_enabled(rec);
+    const int mode = lease && !screen_timing(&h, &v) && h == TG_PANEL_H && v == TG_PANEL_V ? n3_enabled(rec) : 0;
     const int follow = __atomic_load_n(&g_n3_follow, __ATOMIC_RELAXED);
     beam_t b;
     screen_beam(&b);
@@ -1848,8 +1850,9 @@ static int n3_tick(n3_follow_t *s, const char *rec_file, int changed) {
     const int locked = (__atomic_load_n(&g_hud_word, __ATOMIC_ACQUIRE) & (1ull << 26)) != 0;
     const int picture = !quit && !G.plain && G.seen && now < G.seen + GL_OLD;
     const int attempted = s->attempted;
-    const int action = n3_action(s, &G.g, &b, now, locked, enabled && picture, follow);
+    const int action = n3_action(s, &G.g, &b, now, locked, picture ? mode : 0, follow);
     const double at = gl_sync(&G.g);
+    const double req = G.g.req > 0.0 ? G.g.req : N3_TARGET;
     const int starting = !s->loop.then;
     const double ppm = action == N3_TRACK ? n3_correct(s, &G.g, b, now) : 0.0;
     pthread_mutex_unlock(&G.mu);
@@ -1865,14 +1868,18 @@ static int n3_tick(n3_follow_t *s, const char *rec_file, int changed) {
         } else if (!panel_clock_set(ppm)) {
             s->loop = (genlock_t){0};    /* ownership changed, resume from zero */
         } else if (starting) fprintf(stderr, "open_ofdm: N3 follow target=%.3fms fit=%+.1fppm\n",
-                                    N3_TARGET * 1e-3, gl_fit(BEAM_PERIOD, s->loop.per));
+                                    req * 1e-3, gl_fit(BEAM_PERIOD, s->loop.per));
     } else if (s->loop.then) {
         panel_clock_own();
         s->loop = (genlock_t){0};
         fprintf(stderr, "open_ofdm: N3 clock restored%s\n", s->failed ? ", no response to correction" : "");
     }
     if (action == N3_ALIGN) {
-        s->aligned = n3_align(at, rec_file);
+        if (s->loop.then) {
+            panel_clock_own();
+            s->loop = (genlock_t){0};
+        }
+        s->aligned = n3_align(at, req, rec_file);
         if (!s->aligned) fprintf(stderr, "open_ofdm: N3 alignment failed, leaving native clock\n");
     }
     if (lease) screen_panel_end();
