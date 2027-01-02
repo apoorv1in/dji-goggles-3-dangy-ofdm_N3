@@ -90,6 +90,8 @@ static void acquisition(void) {
     assert(n3_action(&s, &g, &b, now + 2000000, 0, 1, 1) == N3_IDLE && s.attempted);
     assert(n3_action(&s, &g, &b, now + 9000000, 0, 1, 1) == N3_IDLE && !s.attempted);
     g.every = 2;
+    assert(n3_action(&s, &g, &b, now, 1, 1, 1) == N3_TRACK);
+    g.every = 3;
     assert(n3_action(&s, &g, &b, now, 1, 1, 1) == N3_IDLE);
     g.every = 1;
     g.b = 3.0;
@@ -97,7 +99,8 @@ static void acquisition(void) {
     g.b = 0;
     s.first = now - N3_WINDOW;
     b.at = now - 500;
-    assert(n3_action(&s, &g, &b, now, 1, 1, 1) == N3_IDLE);
+    assert(n3_action(&s, &g, &b, now, 1, 1, 1) == N3_TRACK);
+    assert(n3_action(&s, &g, &b, now, 1, 1, 0) == N3_IDLE);
 }
 
 int main(void) {

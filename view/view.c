@@ -36,6 +36,7 @@ static int g_lat_pin, g_lat_irq, g_lat_prio;  /* Ultra: dev.conf lat_pin, lat_ir
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #if defined(__aarch64__)
 #include <sys/auxv.h>
 #endif
@@ -1718,6 +1719,79 @@ static void lat_pin_threads(int pin, int prio) {
     closedir(d);
 }
 
+/* Guard against DJI's dji_media_server 5-second crash-loop when VIDEO0 is held:
+ * if dji_media_server crashes (e.g. VC8000E abort during DVR), init respawns it every 5 s and every respawn
+ * SIGABRTs in libOmxLiveDispSink.so (DisplaySink::deinit) while VIDEO0 is ours, causing 4x disp_dev_reset +
+ * 22 MB coredump + busybox tar/gzip CPU/IO storms that freeze live video. Pausing it via ctl.stop until
+ * open_ofdm_view releases VIDEO0 on exit prevents the crash-loop completely. */
+static pid_t g_media_pid;
+static volatile int g_media_stopped;
+
+static pid_t media_find_pid(void) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    pid_t found = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        char *end = NULL;
+        long id = strtol(e->d_name, &end, 10);
+        if (id <= 1 || !end || *end) continue;
+        char path[64], cmd[64];
+        snprintf(path, sizeof path, "/proc/%ld/cmdline", id);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        ssize_t n = read(fd, cmd, sizeof cmd - 1);
+        close(fd);
+        if (n > 0) {
+            cmd[n] = 0;
+            if (!strcmp(cmd, TG_CAPTURE_SERVER)) { found = (pid_t)id; break; }
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+static void media_ctl(const char *op) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 1); dup2(devnull, 2); if (devnull > 2) close(devnull); }
+        execl("/system/bin/setprop", "setprop", op, "dji_media_server", (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        for (int i = 0; i < 40; i++) {
+            int st = 0;
+            if (waitpid(pid, &st, WNOHANG) == pid) break;
+            usleep(50000);
+        }
+    }
+}
+
+static void media_guard_init(void) {
+    g_media_stopped = 0;
+    g_media_pid = media_find_pid();
+}
+
+static void media_guard_step(void) {
+    if (g_media_stopped || screen_is_away()) return;
+    if (g_media_pid <= 0) { g_media_pid = media_find_pid(); return; }
+    if (kill(g_media_pid, 0) < 0 && errno == ESRCH) {
+        fprintf(stderr, "open_ofdm: dji_media_server (pid %d) died while VIDEO0 is held; stopping until exit to prevent crash-loop\n",
+                (int)g_media_pid);
+        g_media_stopped = 1;
+        media_ctl("ctl.stop");
+    }
+}
+
+static void media_guard_restore(void) {
+    if (!g_media_stopped) return;
+    g_media_stopped = 0;
+    g_media_pid = 0;
+    media_ctl("ctl.start");
+    fprintf(stderr, "open_ofdm: dji_media_server restarted\n");
+}
+
 static int n3_enabled(int rec) {
     return !g_stop && !screen_is_away() && __atomic_load_n(&g_match, __ATOMIC_RELAXED) &&
            __atomic_load_n(&g_early, __ATOMIC_RELAXED) && !__atomic_load_n(&g_direct, __ATOMIC_RELAXED) &&
@@ -1732,7 +1806,7 @@ static int n3_align(double at, const char *rec_file) {
     int ok = 0;
     for (int attempt = 1; attempt <= 4; attempt++) {
         pthread_mutex_lock(&G.mu);
-        const int live = !G.quit && !G.plain && G.g.every == 1 && G.seen && now_us() < G.seen + GL_OLD;
+        const int live = !G.quit && !G.plain && (G.g.every == 1 || G.g.every == 2) && G.seen && now_us() < G.seen + GL_OLD;
         pthread_mutex_unlock(&G.mu);
         if (!live || !n3_enabled(word_read(rec_file))) { ok = 0; break; }
         ok = screen_stop_native() == 0;
@@ -1819,8 +1893,10 @@ static void *panel_fn(void *arg) {
     word_write(panel_file, told);
     uint64_t pll_t = now_us();
     int was_direct = __atomic_load_n(&g_direct, __ATOMIC_RELAXED), was_native = __atomic_load_n(&g_aspect, __ATOMIC_RELAXED) == 1, locked = 0;
+    int media_ticks = 0;
     for (;;) {
         usleep(50000);
+        if (++media_ticks >= 10) { media_ticks = 0; media_guard_step(); }
         const uint64_t request = __atomic_exchange_n(&g_sync_request, 0, __ATOMIC_ACQUIRE);
         const uint64_t now = now_us();       /* (SIGNAL LOST: hud_sample, from the last picture) */
         /* while DJI's camera view has the screen the panel is DJI's: as with the setting off, learnt anew after it */
@@ -3846,6 +3922,7 @@ static int run_live(int freq_mhz, int band_sel, int rf_bw, int use_nco, int gain
         snprintf(detail, sizeof detail, "%s %d MHz (%s)", ofdm_ch_label(freq_mhz), freq_mhz, ofdm_band_name(band));
         if (!again) {
             status_unless_held(&lctx, "Tuning", HUD_WHITE, "Tuning to the channel...", NULL);
+        media_guard_init();
             cur_gain = gain_db;
             n3_doubt = -1;
             radio_doubt(-1);
@@ -5012,6 +5089,7 @@ out_screen:
     cam_stop();
     boot_end();
     if (lctx.screen_ok) screen_close();
+    media_guard_restore();
     panel_clock_end();                                         /* also if the screen never opened */
     pthread_mutex_destroy(&lctx.screen_mu);
     keys_stop();
@@ -5220,6 +5298,7 @@ static int run_live_dsp(int freq_mhz, int band_sel, int use_nco, int gain_db, in
         hud_update_state(0u, gain_db, 2, 0, NULL, 0.0, ch_idx);
         snprintf(detail, sizeof detail, "%s %d MHz (%s %s)", ofdm_ch_label(freq_mhz), freq_mhz, ofdm_band_name(band), eng);
         status_unless_held(&lctx, "Tuning", HUD_WHITE, "Tuning to the channel...", NULL);
+        media_guard_init();
 
         int dead = s2_radio_tune(freq_mhz, band == OFDM_BAND_NARROW, ant_mode, gain_db, use_nco, 1) < 0;
         if (rqt.how == RQ_FULL) rqt.tuned = now_us();
@@ -5515,17 +5594,22 @@ static int run_live_dsp(int freq_mhz, int band_sel, int use_nco, int gain_db, in
                 const uint64_t grace_us = shown_f ? ((TG_TUNE_LAYOUT == 2 && set.fly_keep) ? 3500000u : 1500000u) : 500000u;
                 const int due = now - last_ui >= 250000u && (last_f == 0u || (now > last_f && now - last_f >= grace_us));
                 if (due) last_ui = now;
-                if (due && !view_holds(&lctx)) {
+                if (due) {
                     ofdm_dsp_status(fe, &st);
-                    live_info_t in = { .gain_db = hud_gain, .peak = hud_level, .sync = st.locked,
-                                       .locked = st.locked, .video = 0, .evm_db = st.evm_db, .cp = st.acq_cp };
-                    char nopic[96];
-                    const char *hint = panel_hides() ? HINT_PANEL
-                                     : st.locked ? HINT_WHOLE
-                                     : (now - lctx.tuned_us > 4000000u) ? hint_no_picture(nopic, sizeof nopic, lctx.freq_mhz)
-                                     : HINT_LOOKING;
-                    draw_status_screen(&lctx, shown_f ? "Picture lost" : st.locked ? "Locked" : "Searching",
-                                       shown_f ? HUD_RED : st.locked ? HUD_GREEN : HUD_AMBER, hint, &in);
+                    /* While DJI DVR is recording on N3, never leave a frozen pure-noise snow frame on VIDEO0 during
+                     * SIGNAL LOST: VC8000E overflows its bitstream buffer (irq_status 0x10) and aborts dji_media_server. */
+                    const int dvr_snow = TG_TUNE_LAYOUT == 2 && G.rec == REC_RUNS && !st.locked;
+                    if (!view_holds(&lctx) || dvr_snow) {
+                        live_info_t in = { .gain_db = hud_gain, .peak = hud_level, .sync = st.locked,
+                                           .locked = st.locked, .video = 0, .evm_db = st.evm_db, .cp = st.acq_cp };
+                        char nopic[96];
+                        const char *hint = panel_hides() ? HINT_PANEL
+                                         : st.locked ? HINT_WHOLE
+                                         : (now - lctx.tuned_us > 4000000u) ? hint_no_picture(nopic, sizeof nopic, lctx.freq_mhz)
+                                         : HINT_LOOKING;
+                        draw_status_screen(&lctx, shown_f ? "Picture lost" : st.locked ? "Locked" : "Searching",
+                                           shown_f ? HUD_RED : st.locked ? HUD_GREEN : HUD_AMBER, hint, &in);
+                    }
                 }
 
                 /* the line and the home status take 0.35-0.45 ms of this thread: between pictures, where no row is due
@@ -5689,6 +5773,7 @@ out_screen:
     cam_stop();
     boot_end();
     if (lctx.screen_ok) screen_close();
+    media_guard_restore();
     panel_clock_end();                                         /* also if the screen never opened */
     pthread_mutex_destroy(&lctx.screen_mu);
     keys_stop();

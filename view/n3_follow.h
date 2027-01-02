@@ -44,7 +44,7 @@ static inline int n3_action(n3_follow_t *s, const genlock_t *g, const beam_t *b,
     if (!locked) return N3_IDLE;
     if (!s->first) s->first = now;
     s->seen = now;
-    if (!enabled || g->every != 1 || !gl_can(g->T0, 0) || !sync_fixed_ready(g, b, now) ||
+    if (!enabled || (g->every != 1 && g->every != 2) || !gl_can(g->T0, 0) || !sync_fixed_ready(g, b, now) ||
         fabs(gl_fit(BEAM_PERIOD, gl_period(g))) > N3_TRIM_MOST) return N3_IDLE;
     const double x = gl_slack(g, b);
     if (!s->attempted && now - s->first < N3_WINDOW) {
@@ -52,7 +52,7 @@ static inline int n3_action(n3_follow_t *s, const genlock_t *g, const beam_t *b,
         if (!n3_close(x)) return N3_ALIGN;
         s->aligned = 1;
     }
-    return s->aligned && !s->failed && follow && g->m >= 6 && fabs(x) <= 1500.0 ? N3_TRACK : N3_IDLE;
+    return (s->aligned || now - s->first >= N3_WINDOW) && !s->failed && follow && g->m >= 6 ? N3_TRACK : N3_IDLE;
 }
 
 /* Reuse the rate fit, phase feedback, integral and ineffective-clock watchdog.
