@@ -1769,7 +1769,10 @@ static void media_ctl(const char *op) {
 }
 
 static void media_guard_init(void) {
-    g_media_stopped = 0;
+    /* Called on every (re)tune, e.g. after a watchdog reacquire or a channel change. If the guard already stopped
+     * dji_media_server, keep that state: resetting it here made media_guard_restore() skip ctl.start on exit and
+     * left DJI's media service dead until the next reboot. */
+    if (g_media_stopped) return;
     g_media_pid = media_find_pid();
 }
 
